@@ -24,13 +24,21 @@ static void reg(int fd, uint64_t id, uint64_t value) {
     struct kvm_one_reg r={ .id=id, .addr=(uintptr_t)&value };
     check(ioctl(fd,KVM_SET_ONE_REG,&r),"set reg");
 }
-int main(void) {
+int main(int argc, char **argv) {
+    int probe = argc == 2 && !strcmp(argv[1], "--cap-only");
+    if (argc != 1 && !probe) return 64;
     setbuf(stdout,NULL);
     alarm(15);
+    int kvm=open("/dev/kvm",O_RDWR|O_CLOEXEC); check(kvm,"open kvm");
+    int cap=ioctl(kvm,KVM_CHECK_EXTENSION,KVM_CAP_ARM_PMU_V3);
+    check(cap,"KVM_CHECK_EXTENSION");
+    printf("PMUv3=%d\n",cap);
+    if (!cap || probe) {
+        close(kvm);
+        return cap ? 0 : 2;
+    }
     cpu_set_t mask; CPU_ZERO(&mask); CPU_SET(0,&mask);
     check(sched_setaffinity(0,sizeof(mask),&mask),"affinity");
-    int kvm=open("/dev/kvm",O_RDWR|O_CLOEXEC); check(kvm,"open kvm");
-    printf("PMUv3=%d\n",ioctl(kvm,KVM_CHECK_EXTENSION,KVM_CAP_ARM_PMU_V3));
     int vm=ioctl(kvm,KVM_CREATE_VM,0); check(vm,"create vm");
     void *mem=mmap(NULL,0x10000,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
     if(mem==MAP_FAILED){perror("mmap");return 1;}
